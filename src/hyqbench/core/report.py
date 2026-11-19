@@ -18,6 +18,13 @@ from typing import Any
 
 from .result import BenchmarkResult
 
+# Phase-space coordinates for `wigner_plot`: (axis scale relative to the
+# quadratures, x label, y label, colorbar label). alpha = (x + ip)/sqrt(2).
+WIGNER_AXES: dict[str, tuple[float, str, str, str]] = {
+    "quadrature": (1.0, "x", "p", "W(x, p)"),
+    "alpha": (2**-0.5, r"Re $\alpha$", r"Im $\alpha$", r"W(Re $\alpha$, Im $\alpha$)"),
+}
+
 RADAR_KEYS = (
     "num_qubits",
     "num_qumodes",
@@ -202,6 +209,7 @@ def wigner_plot(
     title: str | None = None,
     colorbar: bool = True,
     ax: Any = None,
+    axes: str = "quadrature",
 ) -> Any:
     r"""Plot a qumode's Wigner function.
 
@@ -212,6 +220,18 @@ def wigner_plot(
     limits would shift the neutral colour off zero and make a merely small
     positive region read as negative.
 
+    Two coordinate systems are offered:
+
+    * ``"quadrature"`` (default): :math:`(x, p)` in hybridlane's standard units,
+      :math:`\hat{x} = (a + a^\dagger)/\sqrt{2}`, :math:`\hbar = 1`. These are
+      the units every ``QuadX``/``QuadP`` measurement in the suite reports, so a
+      coherent state :math:`|\alpha\rangle` sits at :math:`x = \sqrt{2}\,\mathrm{Re}\,\alpha`.
+    * ``"alpha"``: :math:`(\mathrm{Re}\,\alpha, \mathrm{Im}\,\alpha)`, with
+      :math:`\alpha = (x + ip)/\sqrt{2}`, so :math:`|\alpha\rangle` sits at
+      :math:`\alpha` itself. Both axes are divided by :math:`\sqrt{2}` and
+      :math:`W` is multiplied by the Jacobian 2, so it still integrates to 1.
+      This matches QuTiP's ``wigner(..., g=2)``.
+
     Args:
         benchmark: The benchmark whose output state to plot.
         wire: Which qumode. Defaults to the benchmark's first.
@@ -221,14 +241,18 @@ def wigner_plot(
         title: Plot title. A sensible one is derived when omitted.
         colorbar: Whether to draw the colorbar, which is this plot's legend.
         ax: An existing axes to draw on; one is created otherwise.
+        axes: ``"quadrature"`` for :math:`(x, p)` or ``"alpha"`` for
+            :math:`(\mathrm{Re}\,\alpha, \mathrm{Im}\,\alpha)`.
 
     Returns:
         The matplotlib axes drawn on.
 
     Raises:
         ImportError: If matplotlib is not installed.
-        ValueError: If the benchmark has no qumodes.
+        ValueError: If the benchmark has no qumodes, or ``axes`` is unknown.
     """
+    if axes not in WIGNER_AXES:
+        raise ValueError(f"axes must be one of {sorted(WIGNER_AXES)}, got {axes!r}")
     try:
         import matplotlib.pyplot as plt
     except ImportError as exc:  # pragma: no cover - depends on the environment
@@ -248,6 +272,11 @@ def wigner_plot(
     target = qumodes[0] if wire is None else wire
 
     axis, w, _cell = wigner_grid(ctx, target, points)
+    scale, xlabel, ylabel, wlabel = WIGNER_AXES[axes]
+    # alpha = (x + ip)/sqrt(2): shrink both axes, and scale W by the Jacobian
+    # (1/scale^2) so the plotted density still integrates to 1.
+    axis = axis * scale
+    w = w / scale**2
 
     # Symmetric limits put W = 0 on the colormap's neutral midpoint.
     extent = float(np.max(np.abs(w)))
@@ -265,12 +294,12 @@ def wigner_plot(
         rasterized=True,
     )
     ax.set_aspect("equal")
-    ax.set_xlabel("x")
-    ax.set_ylabel("p")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
     ax.set_title(
         title
         if title is not None
-        else f"{benchmark.spec.instance_id}  —  W(x, p) on qumode {target!r}"
+        else f"{benchmark.spec.instance_id}  —  {wlabel} on qumode {target!r}"
     )
     for spine in ax.spines.values():
         spine.set_alpha(0.3)
@@ -278,6 +307,6 @@ def wigner_plot(
 
     if colorbar:
         cbar = ax.figure.colorbar(mesh, ax=ax, fraction=0.046, pad=0.04)
-        cbar.set_label("W(x, p)", fontsize=9)
+        cbar.set_label(wlabel, fontsize=9)
         cbar.ax.tick_params(labelsize=8)
     return ax
