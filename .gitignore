@@ -153,3 +153,12 @@ tutorials/**/*.apng
 apidocs/
 
 _build/
+
+# --- HyQBench v2 ---
+.claude/
+.venv/
+.ruff_cache/
+.pytest_cache/
+.DS_Store
+uv.lock
+studies/**/data/raw/
