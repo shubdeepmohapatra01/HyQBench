@@ -74,7 +74,7 @@ class TestRadarPlot:
 
 
 class TestWignerPlot:
-    @pytest.mark.parametrize("name,size", [("cat_state", 3)])
+    @pytest.mark.parametrize("name,size", [("cat_state", 3), ("gkp_state", 3)])
     def test_colour_limits_are_symmetric_about_zero(self, name, size):
         """W = 0 must land on the diverging colormap's neutral midpoint, or a
         small positive region reads as negative."""
@@ -84,7 +84,7 @@ class TestWignerPlot:
         assert low == pytest.approx(-high)
         plt.close("all")
 
-    @pytest.mark.parametrize("name,size", [("cat_state", 3)])
+    @pytest.mark.parametrize("name,size", [("cat_state", 3), ("gkp_state", 3)])
     def test_state_has_negative_regions(self, name, size):
         """Both benchmarks prepare non-classical states, so W must go negative."""
         bench = hyqbench.get_benchmark(name, size)
@@ -166,3 +166,32 @@ class TestWignerAxes:
     def test_unknown_axes_is_rejected(self):
         with pytest.raises(ValueError, match="axes must be one of"):
             wigner_plot(hyqbench.get_benchmark("cat_state", 3), cutoff=32, axes="polar")
+
+
+class TestDrawMpl:
+    """Benchmark.draw_mpl wraps hybridlane.draw_mpl at three expansion levels."""
+
+    @staticmethod
+    def _labels(ax):
+        return " ".join(t.get_text() for t in ax.texts)
+
+    @pytest.mark.parametrize("name,size", [("cat_state", 3), ("gkp_state", 2)])
+    @pytest.mark.parametrize("expansion", [0, 1, None])
+    def test_returns_a_figure(self, name, size, expansion):
+        fig, ax = hyqbench.get_benchmark(name, size).draw_mpl(expansion=expansion)
+        assert ax.figure is fig
+        assert self._labels(ax)
+        plt.close("all")
+
+    def test_logical_level_shows_the_protocol_as_one_gate(self):
+        _fig, ax = hyqbench.get_benchmark("gkp_state", 2).draw_mpl(expansion=0)
+        assert "GKP" in self._labels(ax)
+        plt.close("all")
+
+    def test_one_expansion_shows_the_rounds(self):
+        """One step down: squeezing, then xCD and the unentangling gadget per round."""
+        _fig, ax = hyqbench.get_benchmark("gkp_state", 2).draw_mpl(expansion=1)
+        labels = self._labels(ax)
+        assert labels.count("xCD") == 2
+        assert labels.count("GaussianControlledRotation") == 2
+        plt.close("all")
