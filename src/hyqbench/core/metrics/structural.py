@@ -54,6 +54,9 @@ def circuit_structure(ctx: Any) -> dict[str, Any]:
         "qubit_qumode": set(),
         "qumode_qumode": set(),
     }
+    entangling_by_sector = {"qubit_qubit": 0, "qubit_qumode": 0, "qumode_qumode": 0}
+    last_layer: dict[Hashable, int] = {}
+    layer_sizes: dict[int, int] = {}
 
     for op in ctx.native_tape.operations:
         if type(op).__name__ in _SKIP:
@@ -69,9 +72,22 @@ def circuit_structure(ctx: Any) -> dict[str, Any]:
         elif touches_qubit:
             counts["qubit_gates"] += 1
 
+        # As-soon-as-possible layering: a gate lands one layer after the
+        # latest gate on any of its wires.
+        layer = 1 + max((last_layer.get(w, 0) for w in wires), default=0)
+        for w in wires:
+            last_layer[w] = layer
+        layer_sizes[layer] = layer_sizes.get(layer, 0) + 1
+
         if len(wires) < 2:
             continue
         entangling += 1
+        if touches_qubit and touches_qumode:
+            entangling_by_sector["qubit_qumode"] += 1
+        elif touches_qumode:
+            entangling_by_sector["qumode_qumode"] += 1
+        elif touches_qubit:
+            entangling_by_sector["qubit_qubit"] += 1
         for a, b in combinations(wires, 2):
             sector = _sector(a, b, qubits, qumodes)
             if sector is not None:
@@ -84,6 +100,8 @@ def circuit_structure(ctx: Any) -> dict[str, Any]:
         **counts,
         "total_gates": total,
         "entangling_gates": entangling,
+        "entangling_by_sector": entangling_by_sector,
+        "max_gates_per_layer": max(layer_sizes.values(), default=0),
         "depth": depth,
         "connectivity": {k: len(v) for k, v in edges.items()},
     }
@@ -202,6 +220,33 @@ class Parallelism(Metric):
         """Return gates per layer, or 0 when the depth is unknown."""
         s = circuit_structure(ctx)
         return s["total_gates"] / s["depth"] if s["depth"] else 0.0
+
+
+MaxGatesPerLayer = _scalar_metric(
+    "max_gates_per_layer",
+    lambda s, _c: s["max_gates_per_layer"],
+    "Largest number of gates in one as-soon-as-possible layer.",
+)
+
+
+@register_metric
+class EntanglingBySector(Metric):
+    """Multi-wire gates, split by the sectors they couple.
+
+    A gate touching both a qubit and a qumode counts as ``qubit_qumode``;
+    otherwise it is ``qubit_qubit`` or ``qumode_qumode``. Ported from
+    HyQBench v1's ``count_entangling_gates``.
+    """
+
+    spec = MetricSpec(
+        name="entangling_by_sector",
+        needs=frozenset({"tape"}),
+        description="Multi-wire gates by sector (qubit-qubit, qubit-qumode, qumode-qumode).",
+    )
+
+    def compute(self, ctx: Any) -> dict[str, int]:
+        """Return the per-sector count of multi-wire gates."""
+        return dict(circuit_structure(ctx)["entangling_by_sector"])
 
 
 @register_metric

@@ -165,6 +165,42 @@ class QumodePurity(Metric):
 
 
 @register_metric
+class TruncationCost(Metric):
+    r"""Population in the highest Fock levels, averaged over qumodes.
+
+    .. math::
+        \mathcal{C}_\text{trunc} = \sum_{n = N - k}^{N - 1} \langle n | \rho | n \rangle
+
+    for cutoff :math:`N` and tail width :math:`k` (``n_tail``), as defined in
+    the HyQBench paper (arXiv:2603.04398, Eq. 1) and computed by v1's
+    ``truncation_cost_all_modes``. A large value means the state presses
+    against the truncation and a larger cutoff is needed. Unlike the other CV
+    metrics, it depends on the cutoff by construction.
+    """
+
+    spec = MetricSpec(
+        name="truncation_cost",
+        needs=frozenset({"density_matrix"}),
+        higher_is_better=False,
+        bounds=(0.0, 1.0),
+        description="Population in the top n_tail Fock levels, averaged over qumodes.",
+    )
+
+    def __init__(self, n_tail: int = 5) -> None:
+        """Set how many of the highest Fock levels form the tail."""
+        self.n_tail = n_tail
+
+    def compute(self, ctx: Any) -> float:
+        """Return the qumode-averaged tail population."""
+
+        def one(wire: Any) -> float:
+            populations = np.real(np.diag(ctx.density_matrix(wire)))
+            return float(np.clip(np.sum(populations[-self.n_tail :]), 0.0, 1.0))
+
+        return _per_qumode(ctx, one)
+
+
+@register_metric
 class WignerNegativity(Metric):
     r"""Wigner negativity :math:`\tfrac{1}{2}\left(\int |W| - 1\right)`.
 
