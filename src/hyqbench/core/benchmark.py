@@ -119,6 +119,10 @@ class Benchmark(abc.ABC):
         default_metrics: Metric names computed by default for this benchmark.
         ideal_tolerance: How far a measured value may drift from its
             closed-form counterpart before the run is flagged invalid.
+        transient_observables: Observables measured only so that
+            :meth:`derived` can compute from them (a reduced density matrix,
+            say). The runner drops them from the result once :meth:`derived`
+            has run, so reports carry the derived scalar, not the raw array.
     """
 
     name: ClassVar[str] = ""
@@ -130,6 +134,8 @@ class Benchmark(abc.ABC):
     default_metrics: ClassVar[tuple[str, ...]] = ()
     ideal_tolerance: ClassVar[float] = 0.05
     """Relative drift from :meth:`ideal` that invalidates a run."""
+    transient_observables: ClassVar[frozenset[str]] = frozenset()
+    """Observables dropped from the result after :meth:`derived` has used them."""
 
     def __init__(self, size: int, **params: Any) -> None:
         """Build one instance of this benchmark.
@@ -405,13 +411,40 @@ class Benchmark(abc.ABC):
             The drawing, as a string.
 
         Note:
-            For the matplotlib rendering with CV-DV wire styling, pass a
-            callable rather than a tape to :func:`hybridlane.draw_mpl` —
-            either :meth:`prepare` or :meth:`qnode`::
-
-                hqml.draw_mpl(bench.qnode())()
+            For the matplotlib rendering with CV-DV wire styling, use
+            :meth:`draw_mpl`.
         """
         return qml.drawer.tape_text(self.circuit(decompose=decompose), **kwargs)
+
+    def draw_mpl(
+        self, *, expansion: int | None = 0, decimals: int | None = 2, **kwargs: Any
+    ) -> tuple[Any, Any]:
+        """Draw this benchmark's circuit with :func:`hybridlane.draw_mpl`.
+
+        The circuit is the one :meth:`qnode` builds, so it ends in the
+        benchmark's own measurements, and wires carry hybridlane's qubit and
+        qumode icons.
+
+        Args:
+            expansion: How far to expand: ``0`` draws the logical gates,
+                ``k`` expands custom gates ``k`` levels (``1`` shows a
+                protocol's building blocks), ``None`` draws the native gates
+                the device executes.
+            decimals: Digits shown for gate parameters; ``None`` hides them.
+            **kwargs: Passed through to :func:`hybridlane.draw_mpl`.
+
+        Returns:
+            The matplotlib ``(figure, axes)``.
+        """
+        from .device import graph_decomposition
+
+        qnode = self.qnode()
+        with graph_decomposition():
+            if expansion is None:
+                return hqml.draw_mpl(qnode, level="device", decimals=decimals, **kwargs)()
+            if expansion > 0:
+                qnode = qml.transforms.decompose(qnode, max_expansion=expansion)
+            return hqml.draw_mpl(qnode, level="user", decimals=decimals, **kwargs)()
 
     def wire_types(self) -> hqml.wires.TypeCheckResult:
         """Classify this benchmark's wires into qubits and qumodes."""

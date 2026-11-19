@@ -67,6 +67,8 @@ def run_benchmark(
 
     measured = {k: measured[k] for k in all_keys}
     measured |= benchmark.derived(measured)
+    for key in benchmark.transient_observables:
+        measured.pop(key, None)
     result = BenchmarkResult(
         spec=benchmark.spec,
         score=float(benchmark.score(measured)),
