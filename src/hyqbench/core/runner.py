@@ -105,7 +105,8 @@ def _execute_group(
     Observables whose thunks queue gates get a group of their own, since those
     gates would otherwise disturb the state the rest are measured on.
     """
-    dev = make_device(device, cutoff=cutoff, **(device_kwargs or {}))
+    kwargs = benchmark.device_wires() | dict(device_kwargs or {})
+    dev = make_device(device, cutoff=cutoff, **kwargs)
 
     def qfunc() -> Any:
         benchmark.prepare()

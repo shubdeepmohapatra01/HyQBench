@@ -212,6 +212,23 @@ class Benchmark(abc.ABC):
         runner gives each one its own execution; nothing needs declaring.
         """
 
+    def wire_order(self) -> tuple[Any, ...] | None:
+        """Return the device wire order, or ``None`` to let the device infer it.
+
+        A device built without ``wires=`` orders them by first use in the
+        *decomposed* circuit, which a template is free to reshuffle. That is
+        harmless for observables addressed by wire label, but a raw
+        ``hqml.state()`` is indexed by position, so a benchmark reading one
+        must pin the order here. List only wires the circuit uses: an idle wire
+        has no inferable type and the device rejects it.
+        """
+        return None
+
+    def device_wires(self) -> dict[str, Any]:
+        """Return the ``wires=`` keyword for :func:`make_device`, if any."""
+        order = self.wire_order()
+        return {} if order is None else {"wires": list(order)}
+
     def isolated_observables(self) -> frozenset[str]:
         """Return the observables that need a circuit of their own.
 
@@ -365,7 +382,7 @@ class Benchmark(abc.ABC):
         dev = make_device(
             device or DEFAULT_DEVICE,
             cutoff=cutoff if cutoff is not None else self.resolve_cutoff(),
-            **device_kwargs,
+            **(self.device_wires() | device_kwargs),
         )
         observables = measurements or self._default_measurements
 

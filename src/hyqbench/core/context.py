@@ -97,7 +97,7 @@ class MetricContext:
 
     def _qnode(self, measurement: Any) -> Any:
         """Build a QNode running :meth:`Benchmark.prepare` then ``measurement``."""
-        dev = make_device(self.device, cutoff=self.cutoff)
+        dev = make_device(self.device, cutoff=self.cutoff, **self.benchmark.device_wires())
 
         def qfunc():
             self.benchmark.prepare()
