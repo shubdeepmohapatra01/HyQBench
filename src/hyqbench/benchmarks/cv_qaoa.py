@@ -91,6 +91,7 @@ from scipy.linalg import sqrtm
 from ..core import Benchmark, Family, register
 from ..core.scoring import clamp01
 from ..templates import QuarticPhase
+from .gkp_state import hermite_functions
 
 #: Highest polynomial power with a gate that hybridlane itself ships. Degree 4
 #: has none (`Kerr` is n^2, not x^4) -- see :data:`MAX_POWER`.
@@ -640,6 +641,48 @@ def position_distribution(psi, cutoff):
     return lam, probs / probs.sum()
 
 
+def position_density(psi, x):
+    r"""Return :math:`|\psi(x)|^2` on the points ``x`` for a Fock-basis statevector.
+
+    :math:`\psi(x) = \sum_n c_n h_n(x)` with the real oscillator eigenfunctions
+    :math:`h_n`, so this is exact for the truncated state at any resolution,
+    unlike :func:`position_distribution`, which lives on the Gauss-Hermite points.
+    """
+    c = np.asarray(psi).ravel()
+    return np.abs(c @ hermite_functions(np.asarray(x, dtype=float), c.size)) ** 2
+
+
+DEFAULT_TOLERANCE = 0.25
+r"""Half-width :math:`\delta` of the window :func:`success_probability` integrates over."""
+
+
+def window_projector(x_star: float, delta: float, cutoff: int) -> np.ndarray:
+    r"""Return the Fock-basis projector onto the window :math:`|x - x^*| < \delta`.
+
+    :math:`\Pi = \int_{x^*-\delta}^{x^*+\delta} |x\rangle\langle x|\,dx`, so
+    :math:`\Pi_{mn} = \int h_m(x) h_n(x)\,dx` over the window, by Gauss-Legendre
+    quadrature with enough nodes to resolve :math:`h_n` up to the cutoff.
+    """
+    nodes = int(max(200, 40 * 2 * delta * np.sqrt(2 * cutoff)))
+    t, w = np.polynomial.legendre.leggauss(nodes)
+    x = x_star + delta * t
+    h = hermite_functions(x, cutoff)
+    return (h * (delta * w)) @ h.T
+
+
+def success_probability(psi, x_star: float, delta: float = DEFAULT_TOLERANCE) -> float:
+    r"""Return :math:`P(|x - x^*| < \delta)` for a position readout of ``psi``.
+
+    A continuous readout (homodyne) never returns :math:`x^*` exactly, so success
+    has to mean "within the precision asked for". By Chebyshev's inequality
+    :math:`1 - P \le \langle(x - x^*)^2\rangle / \delta^2`, so the localization
+    the optimizer drives down also guarantees this probability.
+    """
+    c = np.asarray(psi).ravel()
+    proj = window_projector(float(x_star), float(delta), c.size)
+    return clamp01(float(np.real(np.vdot(c, proj @ c))))
+
+
 # ---------------------------------------------------------------------------
 # Benchmark
 # ---------------------------------------------------------------------------
@@ -822,7 +865,7 @@ class CVQAOA(Benchmark):
         "total_gates",
         "mean_photon_number",
     )
-    transient_observables = frozenset({"x2", "x3", "x4"})
+    transient_observables = frozenset({"x2", "x3", "x4", "state"})
     replay_tolerance: float = 0.01
     """Largest score shift, on replaying the same angles at twice the cutoff,
     that still counts as a valid run."""
@@ -839,9 +882,10 @@ class CVQAOA(Benchmark):
         init: str = "curvature",
         gtol: float = 1e-5,
         ftol: float = 2.220446049250313e-09,
+        tolerance: float = DEFAULT_TOLERANCE,
         wire=WIRE,
     ) -> None:
-        """Build the benchmark with ``size`` cost/mixer layers.
+        r"""Build the benchmark with ``size`` cost/mixer layers.
 
         Args:
             size: Number of QAOA layers.
@@ -857,6 +901,9 @@ class CVQAOA(Benchmark):
             gtol: L-BFGS-B projected-gradient tolerance; see :func:`optimize`
                 for why a target near ``x = 0`` wants it tighter.
             ftol: L-BFGS-B relative-reduction tolerance.
+            tolerance: Half-width :math:`\delta` of the window around
+                :math:`x^*` that ``success_probability`` reports. Reporting
+                only; it does not enter the optimization.
             wire: The qumode's wire label.
         """
         super().__init__(
@@ -869,6 +916,7 @@ class CVQAOA(Benchmark):
             init=str(init),
             gtol=float(gtol),
             ftol=float(ftol),
+            tolerance=float(tolerance),
             wire=wire,
         )
 
@@ -884,6 +932,8 @@ class CVQAOA(Benchmark):
             raise ValueError(f"unknown objective {self._params['objective']!r}")
         if self._params["init"] not in INITS:
             raise ValueError(f"unknown init {self._params['init']!r}; expected one of {INITS}")
+        if self._params["tolerance"] <= 0:
+            raise ValueError(f"tolerance must be positive, got {self._params['tolerance']}")
 
     def resolve_cutoff(self) -> int:
         """Return the truncation the optimization and the measurement share."""
@@ -978,6 +1028,7 @@ class CVQAOA(Benchmark):
         obs["leakage"] = lambda: hqml.expval(
             qml.sum(*(hqml.FockStateProjector([n], wires=wire) for n in top))
         )
+        obs["state"] = lambda: hqml.state()
         return obs
 
     def _energy(self, moments) -> float:
@@ -992,6 +1043,9 @@ class CVQAOA(Benchmark):
             "energy": self._energy(moments),
             "var_x": moments[2] - moments[1] ** 2,
             "position_error": abs(moments[1] - self.x_star),
+            "success_probability": success_probability(
+                measured["state"], self.x_star, self.params["tolerance"]
+            ),
         }
 
     def replay_energy(self, *, device: str | None = None, cutoff: int) -> float:

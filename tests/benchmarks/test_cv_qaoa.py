@@ -23,11 +23,13 @@ import numpy as np
 import pennylane as qml
 import pytest
 from scipy.linalg import expm
+from scipy.special import erf, factorial
 
 import hyqbench
 from hyqbench.benchmarks.cv_qaoa import (
     CONFINED_CUBIC,
     CVQAOA,
+    DEFAULT_TOLERANCE,
     HYQBENCH_QUADRATIC,
     INITS,
     MAX_NATIVE_POWER,
@@ -43,10 +45,13 @@ from hyqbench.benchmarks.cv_qaoa import (
     objective_value,
     poly_eval,
     poly_minimum,
+    position_density,
     position_operators,
     shear_to_native,
     split_operator_simulator,
     state_moments,
+    success_probability,
+    window_projector,
 )
 from hyqbench.core import Family
 from hyqbench.templates import QuarticPhase
@@ -421,7 +426,7 @@ class TestScoredOnTheDevice:
 
     def test_a_cubic_measures_its_third_moment(self):
         bench = CVQAOA(2, coeffs=CONFINED_CUBIC, objective="localization", maxiter=50)
-        assert set(bench.observables()) == {"x", "x2", "x3", "leakage"}
+        assert set(bench.observables()) == {"x", "x2", "x3", "leakage", "state"}
 
     def test_the_single_qumode_is_pinned(self):
         assert CVQAOA(2, wire="osc").wire_order() == ("osc",)
@@ -664,3 +669,83 @@ class TestCurvatureScaledInit:
         assert INITS == ("curvature", "golden")
         with pytest.raises(ValueError, match="unknown init"):
             CVQAOA(3, init="random")
+
+
+def coherent_vector(alpha: float, cutoff: int) -> np.ndarray:
+    """Fock amplitudes of the coherent state ``|alpha>`` (real ``alpha``)."""
+    n = np.arange(cutoff)
+    return np.exp(-(alpha**2) / 2) * alpha**n / np.sqrt(factorial(n))
+
+
+class TestSuccessProbability:
+    """``P(|x - x*| < delta)``, the readout-within-precision metric."""
+
+    @pytest.mark.parametrize("delta", [0.1, 0.25, 0.5, 1.0, 2.0])
+    def test_vacuum_window_is_the_error_function(self, delta):
+        """psi_0(x)^2 is a Gaussian of variance 1/2, so P(|x| < delta) = erf(delta)."""
+        vac = np.zeros(32)
+        vac[0] = 1.0
+        assert success_probability(vac, 0.0, delta) == pytest.approx(erf(delta), abs=1e-12)
+
+    @pytest.mark.parametrize("x_star", [0.0, 1.0, 1.5, 2.5])
+    def test_coherent_state_window_is_a_shifted_gaussian(self, x_star):
+        """|alpha> has <x> = sqrt(2) alpha and Var(x) = 1/2."""
+        alpha, delta = 1.0, 0.4
+        mu = np.sqrt(2) * alpha
+        expected = 0.5 * (erf(x_star + delta - mu) - erf(x_star - delta - mu))
+        got = success_probability(coherent_vector(alpha, 64), x_star, delta)
+        assert got == pytest.approx(expected, abs=1e-10)
+
+    def test_projector_is_hermitian_and_contractive(self):
+        proj = window_projector(1.0, 0.5, 48)
+        assert np.allclose(proj, proj.T)
+        eig = np.linalg.eigvalsh(proj)
+        assert eig.min() > -1e-12
+        assert eig.max() < 1 + 1e-12
+
+    def test_projector_matches_integrating_the_density(self):
+        """The quadrature projector agrees with a brute-force integral of |psi(x)|^2."""
+        rng = np.random.default_rng(7)
+        psi = rng.normal(size=40) + 1j * rng.normal(size=40)
+        psi /= np.linalg.norm(psi)
+        x = np.linspace(0.7, 1.3, 60001)
+        brute = np.trapezoid(position_density(psi, x), x)
+        assert success_probability(psi, 1.0, 0.3) == pytest.approx(brute, abs=1e-8)
+
+    def test_grows_with_the_window_and_saturates(self):
+        psi = coherent_vector(0.8, 48)
+        probs = [success_probability(psi, 1.0, d) for d in (0.05, 0.1, 0.25, 0.5, 1.0, 4.0)]
+        assert all(b > a for a, b in pairwise(probs))
+        assert probs[-1] == pytest.approx(1.0, abs=1e-6)
+
+    def test_density_is_normalized(self):
+        x = np.linspace(-10, 10, 20001)
+        dens = position_density(coherent_vector(1.2, 64), x)
+        assert np.trapezoid(dens, x) == pytest.approx(1.0, abs=1e-9)
+
+    def test_run_reports_it_and_drops_the_state(self):
+        result = CVQAOA(3, maxiter=2000).run()
+        assert 0.0 <= result.measured["success_probability"] <= 1.0
+        assert "state" not in result.measured
+
+    def test_obeys_chebyshev_on_a_run(self):
+        """1 - P <= <(x - x*)^2> / delta^2, which is what ties it to the score."""
+        result = CVQAOA(5, maxiter=2000).run()
+        m = result.measured
+        localization = m["var_x"] + m["position_error"] ** 2
+        assert 1 - m["success_probability"] <= localization / DEFAULT_TOLERANCE**2 + 1e-9
+
+    def test_a_converged_run_lands_inside_half_a_unit(self):
+        result = CVQAOA(5, maxiter=2000, tolerance=0.5).run()
+        assert result.measured["success_probability"] > 0.95
+
+    def test_tolerance_changes_the_metric_not_the_score(self):
+        narrow = CVQAOA(3, maxiter=2000, tolerance=0.1).run()
+        wide = CVQAOA(3, maxiter=2000, tolerance=0.5).run()
+        assert narrow.score == pytest.approx(wide.score, abs=1e-12)
+        assert narrow.measured["success_probability"] < wide.measured["success_probability"]
+
+    @pytest.mark.parametrize("tolerance", [0.0, -0.1])
+    def test_non_positive_tolerance_is_rejected(self, tolerance):
+        with pytest.raises(ValueError, match="tolerance"):
+            CVQAOA(1, tolerance=tolerance)
