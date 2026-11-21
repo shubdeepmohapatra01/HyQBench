@@ -1,0 +1,98 @@
+{
+  "n_anc": 1,
+  "n_data": 1,
+  "input_kind": "plus",
+  "input_label": "+",
+  "r": 1.0,
+  "lambda": 1.0,
+  "lambda_prime": 0.39269908169872414,
+  "cutoff": 1024,
+  "phase_correction": "Z on N-1 before T and after T dagger",
+  "output_order": "data first, ancillary last; q0 leftmost",
+  "full_populations": [
+    0.6660820653513061,
+    0.13511199385758138,
+    0.06369394693353128,
+    0.13511199385758155
+  ],
+  "data_populations": [
+    0.8011940592088871,
+    0.19880594079111272
+  ],
+  "ideal_full_populations": [
+    1.0,
+    0.0,
+    3.749399456654644e-33,
+    0.0
+  ],
+  "ideal_data_populations": [
+    1.0,
+    3.749399456654644e-33
+  ],
+  "full_state_fidelity": 0.6660820653513061,
+  "data_state_fidelity": 0.8011940592088871,
+  "full_population_overlap": 0.6660820653513061,
+  "data_population_overlap": 0.8011940592088872,
+  "stages": {
+    "Input": {
+      "norm_squared": 1.0000000000000004,
+      "mean_phonon_number": 1.381097845541813,
+      "CV_purity": 1.0000000000000009,
+      "upper_10_percent_Fock_population": 2.4098968489216934e-33
+    },
+    "After input phase": {
+      "norm_squared": 1.0000000000000004,
+      "mean_phonon_number": 1.381097845541813,
+      "CV_purity": 1.0000000000000009,
+      "upper_10_percent_Fock_population": 2.4098968489216934e-33
+    },
+    "After T": {
+      "norm_squared": 1.0,
+      "mean_phonon_number": 1.3810978455418126,
+      "CV_purity": 1.0000000000000004,
+      "upper_10_percent_Fock_population": 2.4098968489216924e-33
+    },
+    "After D/A": {
+      "norm_squared": 1.0,
+      "mean_phonon_number": 4.270635327148997,
+      "CV_purity": 0.9064225240921413,
+      "upper_10_percent_Fock_population": 2.6471075449311374e-33
+    },
+    "After first displacement": {
+      "norm_squared": 0.9999999999999982,
+      "mean_phonon_number": 4.770635327149,
+      "CV_purity": 0.9064225240921413,
+      "upper_10_percent_Fock_population": 2.619140455410341e-33
+    },
+    "After F": {
+      "norm_squared": 0.9999999999999982,
+      "mean_phonon_number": 4.770635327149,
+      "CV_purity": 0.9064225240921423,
+      "upper_10_percent_Fock_population": 2.619140455410341e-33
+    },
+    "After second displacement": {
+      "norm_squared": 0.9999999999999989,
+      "mean_phonon_number": 4.847741611532511,
+      "CV_purity": 0.9064225240921423,
+      "upper_10_percent_Fock_population": 3.182897058090695e-33
+    },
+    "After A/D": {
+      "norm_squared": 1.0000000000000004,
+      "mean_phonon_number": 8.176875097786613,
+      "CV_purity": 0.5091938404281232,
+      "upper_10_percent_Fock_population": 2.5674129190738464e-33
+    },
+    "After T dagger": {
+      "norm_squared": 0.9999999999999978,
+      "mean_phonon_number": 8.17687509778661,
+      "CV_purity": 0.5091938404281225,
+      "upper_10_percent_Fock_population": 2.5674129190738454e-33
+    },
+    "After output phase": {
+      "norm_squared": 0.9999999999999978,
+      "mean_phonon_number": 8.17687509778661,
+      "CV_purity": 0.5091938404281225,
+      "upper_10_percent_Fock_population": 2.5674129190738454e-33
+    }
+  }
+}
