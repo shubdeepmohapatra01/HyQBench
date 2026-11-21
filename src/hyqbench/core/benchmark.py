@@ -303,6 +303,17 @@ class Benchmark(abc.ABC):
         """
         return
 
+    def check(self, result: BenchmarkResult) -> None:  # noqa: ARG002
+        """Attach benchmark-specific validity warnings to a finished run.
+
+        Called by the runner after the closed-form guard against :meth:`ideal`,
+        for checks that guard cannot express: a threshold on a diagnostic
+        rather than agreement with a reference value, e.g. Fock population
+        near the cutoff. Use ``result.warn(..., invalidates=True)`` to mark the
+        run invalid. The default does nothing.
+        """
+        return
+
     def circuit(
         self,
         *,

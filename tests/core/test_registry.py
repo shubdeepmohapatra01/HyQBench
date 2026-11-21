@@ -77,6 +77,21 @@ class TestBenchmarkInterface:
         assert list(types.qubits) == ["q"]
         assert list(types.qumodes) == ["m"]
 
+    def test_check_hook_is_a_no_op_by_default(self):
+        assert hyqbench.get_benchmark("cat_state", size=4).run().valid
+
+    def test_runner_calls_the_check_hook(self):
+        """A benchmark's own validity check runs after scoring and can invalidate."""
+        from hyqbench.benchmarks import CatState
+
+        class Suspicious(CatState):
+            def check(self, result):
+                result.warn(f"checked at cutoff {result.cutoff}", invalidates=True)
+
+        result = Suspicious(4).run()
+        assert not result.valid
+        assert result.warnings[-1] == f"checked at cutoff {result.cutoff}"
+
 
 class TestCircuitAccess:
     """A benchmark must hand back a circuit the user can keep working on."""

@@ -89,6 +89,7 @@ def run_benchmark(
         _note_metric_limits(result)
 
     _check_against_ideal(benchmark, result)
+    benchmark.check(result)
     return result
 
 
