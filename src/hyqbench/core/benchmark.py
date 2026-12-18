@@ -229,6 +229,28 @@ class Benchmark(abc.ABC):
         order = self.wire_order()
         return {} if order is None else {"wires": list(order)}
 
+    def stage_of(self, key: str) -> Any:  # noqa: ARG002
+        """Return the stage the observable ``key`` is measured at.
+
+        Most benchmarks measure everything on the one prepared state, the
+        default stage ``None``. A benchmark that scores a *time series* (the
+        state after each Trotter step, say) returns a different stage per
+        point, and :meth:`prepare_stage` builds the circuit for each. Observables
+        sharing a stage share a circuit; each stage is executed separately.
+        """
+        return None
+
+    def prepare_stage(self, stage: Any) -> None:
+        """Queue the state-preparation gates for ``stage``.
+
+        The default stage ``None`` is :meth:`prepare`, so a benchmark that
+        never overrides :meth:`stage_of` behaves exactly as before. Structural
+        metrics always describe :meth:`prepare`, the benchmark's full circuit.
+        """
+        if stage is not None:
+            raise ValueError(f"{type(self).__name__} has no stage {stage!r}")
+        self.prepare()
+
     def isolated_observables(self) -> frozenset[str]:
         """Return the observables that need a circuit of their own.
 

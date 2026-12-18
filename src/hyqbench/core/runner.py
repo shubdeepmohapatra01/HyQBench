@@ -54,15 +54,21 @@ def run_benchmark(
 
     all_keys = list(benchmark.observables())
     isolated = benchmark.isolated_observables()
-    shared = [k for k in all_keys if k not in isolated]
+    stages: dict[Any, list[str]] = {}
+    for key in all_keys:
+        if key not in isolated:
+            stages.setdefault(benchmark.stage_of(key), []).append(key)
 
     start = time.perf_counter()
     measured: dict[str, Any] = {}
-    if shared:
-        measured |= _execute_group(benchmark, shared, device, cutoff, shots, device_kwargs)
+    for stage, keys in stages.items():
+        measured |= _execute_group(benchmark, keys, device, cutoff, shots, device_kwargs, stage)
     for key in all_keys:
         if key in isolated:
-            measured |= _execute_group(benchmark, [key], device, cutoff, shots, device_kwargs)
+            stage = benchmark.stage_of(key)
+            measured |= _execute_group(
+                benchmark, [key], device, cutoff, shots, device_kwargs, stage
+            )
     runtime = time.perf_counter() - start
 
     measured = {k: measured[k] for k in all_keys}
@@ -71,7 +77,7 @@ def run_benchmark(
         measured.pop(key, None)
     result = BenchmarkResult(
         spec=benchmark.spec,
-        score=float(benchmark.score(measured)),
+        score=_checked_score(benchmark, benchmark.score(measured)),
         measured=measured,
         ideal=dict(benchmark.ideal()),
         device=device,
@@ -100,17 +106,19 @@ def _execute_group(
     cutoff: int,
     shots: int | None,
     device_kwargs: Mapping[str, Any] | None,
+    stage: Any = None,
 ) -> dict[str, Any]:
     """Execute one circuit measuring the observables named in ``keys``.
 
     Observables whose thunks queue gates get a group of their own, since those
-    gates would otherwise disturb the state the rest are measured on.
+    gates would otherwise disturb the state the rest are measured on. The
+    circuit is prepared at ``stage`` (see :meth:`Benchmark.stage_of`).
     """
     kwargs = benchmark.device_wires() | dict(device_kwargs or {})
     dev = make_device(device, cutoff=cutoff, **kwargs)
 
     def qfunc() -> Any:
-        benchmark.prepare()
+        benchmark.prepare_stage(stage)
         built = benchmark.observables()
         return tuple(built[k]() for k in keys)
 
@@ -121,6 +129,22 @@ def _execute_group(
     with graph_decomposition():
         raw = qnode()
     return _as_mapping(raw, keys)
+
+
+def _checked_score(benchmark: Benchmark, value: Any) -> float:
+    """Return ``value`` as a float, enforcing the suite-wide score convention.
+
+    Every score lies in :math:`[0, 1]`, with 0 the worst and 1 the best, so
+    scores mean the same thing across benchmarks. A value outside that range,
+    or not finite, is a bug in the benchmark rather than a bad run, so it raises.
+    """
+    score = float(value)
+    if not np.isfinite(score) or not 0.0 <= score <= 1.0:
+        raise ValueError(
+            f"{type(benchmark).__name__}.score returned {score!r}; every score must be "
+            "a finite number in [0, 1], 0 being worst and 1 best"
+        )
+    return score
 
 
 def _as_mapping(raw: Any, keys: Sequence[str]) -> dict[str, Any]:
