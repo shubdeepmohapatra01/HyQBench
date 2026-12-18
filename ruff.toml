@@ -1,0 +1,19 @@
+target-version = "py311"
+line-length = 100
+extend-exclude = ["**/*.ipynb", "docs"]
+
+[lint]
+select = ["ARG", "UP", "B", "C4", "D", "E", "F", "I", "SIM", "NPY", "N", "W", "RUF"]
+ignore = ["D105", "D415"]
+
+[lint.per-file-ignores]
+# Docstrings are required in the package, not in tests or studies.
+"!src/**.py" = ["D"]
+# Benchmarks and templates follow the notation of their source papers
+# (J, T, N_rounds, alpha, ...); snake_case renames would obscure that.
+"src/hyqbench/benchmarks/**.py" = ["N803", "N806"]
+"src/hyqbench/templates/**.py" = ["N802", "N803", "N806"]
+"tests/**.py" = ["N802", "N803", "N806"]
+
+[lint.pydocstyle]
+convention = "google"
