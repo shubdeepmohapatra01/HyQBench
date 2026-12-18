@@ -9,6 +9,7 @@ from .cat_state import CatState, HybridCatState
 from .cv_qaoa import CVQAOA
 from .ecd_vqe import ECDKnapsackVQE
 from .gkp_state import GKPState, HybridGKPState
+from .jch_simulation import JCHSimulation
 from .qft import QFTAppend, QFTZFix
 from .state_transfer import CVtoDVTransfer, DVtoCVTransfer
 
@@ -21,6 +22,7 @@ __all__ = [
     "GKPState",
     "HybridCatState",
     "HybridGKPState",
+    "JCHSimulation",
     "QFTAppend",
     "QFTZFix",
 ]
